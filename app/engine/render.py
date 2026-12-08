@@ -509,10 +509,11 @@ def render(plan, pdir, out_path, preview=False, sources_dir=None, lib=None, prog
     fcs = os.path.join(cache, 'final_filter.txt')
     with open(fcs, 'w', encoding='utf-8') as f: f.write(';\n'.join(chain))
     tmp = out_path + '.tmp.mp4'
-    args = inputs + ['-filter_complex_script', fcs, '-map', '[v]', '-map', '[a]', '-c:v', 'libx264',
+    args = inputs + ff.filter_file(fcs) + ['-map', '[v]', '-map', '[a]', '-c:v', 'libx264',
                      '-preset', 'ultrafast' if preview else 'veryfast', '-crf', '26' if preview else '19',
                      '-c:a', 'aac', '-b:a', '128k' if preview else '192k', '-movflags', '+faststart', '-t', f'{total:.3f}', tmp]
-    p = ff.popen(args, cwd=cache, stdin=__import__('subprocess').PIPE)
+    errf = open(os.path.join(cache, 'ffmpeg_erro.txt'), 'w+', encoding='utf-8', errors='ignore')
+    p = ff.popen(args, cwd=cache, stdin=__import__('subprocess').PIPE, stderr=errf)
     nfr = int(total * fps) + 1
     try:
         for i in range(nfr):
@@ -522,7 +523,10 @@ def render(plan, pdir, out_path, preview=False, sources_dir=None, lib=None, prog
     except BrokenPipeError:
         pass
     if p.wait() != 0:
-        raise RuntimeError('O ffmpeg falhou ao montar o vídeo final.')
+        errf.seek(0); det = errf.read().strip().splitlines()[-4:]; errf.close()
+        print('ffmpeg final:', det)
+        raise RuntimeError('O ffmpeg falhou ao montar o vídeo final.' + ('\n' + '\n'.join(det) if det else ''))
+    errf.close()
     os.replace(tmp, out_path)
     say(1.0, 'Pronto')
     return out_path

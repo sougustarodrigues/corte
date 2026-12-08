@@ -19,6 +19,24 @@ def ffmpeg():
 
 NOWIN = 0x08000000 if os.name == 'nt' else 0  # nao abrir janela preta no Windows
 
+_VER = None
+def version():
+    """Versao principal do ffmpeg (ex.: 6, 7, 9)."""
+    global _VER
+    if _VER is None:
+        try:
+            out = subprocess.run([ffmpeg(), '-hide_banner', '-version'], capture_output=True, text=True,
+                                 encoding='utf-8', errors='ignore', creationflags=NOWIN).stdout
+            m = re.search(r'version\s+n?(\d+)\.', out)
+            _VER = int(m[1]) if m else 7
+        except Exception:
+            _VER = 7
+    return _VER
+
+def filter_file(path):
+    """Le o filtro de um arquivo. O ffmpeg 7+ usa -/filter_complex; o 9 removeu o -filter_complex_script."""
+    return ['-/filter_complex', path] if version() >= 7 else ['-filter_complex_script', path]
+
 def run(args, cwd=None, check=True, **kw):
     return subprocess.run([ffmpeg(), '-hide_banner', '-v', 'error', '-y'] + args, cwd=cwd, check=check,
                           creationflags=NOWIN, **kw)
