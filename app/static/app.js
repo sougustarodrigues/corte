@@ -1105,7 +1105,7 @@ async function pageSettings() {
   $$('[data-sy]').forEach(b => b.onclick = async () => { await api('/api/gosto/sugestao', { method: 'POST', body: { text: b.dataset.sy, approve: true } }); route(); });
   $$('[data-sn]').forEach(b => b.onclick = async () => { await api('/api/gosto/sugestao', { method: 'POST', body: { text: b.dataset.sn, approve: false } }); route(); });
   $('#repo').onchange = async e => { await api('/api/configuracoes', { method: 'POST', body: { update_repo: e.target.value.trim() } }); toast('Repositório salvo'); };
-  $('#chk').onclick = async () => { try { const r = await api('/api/atualizacao'); toast(r.available ? `Versão ${r.version} disponível` : 'Você já está na versão mais nova'); if (r.available) { ST.update = r; } } catch (e) { toast(e.message); } };
+  $('#chk').onclick = async () => { try { const r = await api('/api/atualizacao'); toast(r.available ? `Versão ${r.version} disponível` : 'Você já está na versão mais nova'); if (r.available) { ST.update = r; doUpdate(); } } catch (e) { toast(e.message); } };
 }
 
 route();
