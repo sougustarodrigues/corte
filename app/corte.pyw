@@ -37,7 +37,7 @@ def deps_ok():
     if os.path.exists(stamp) and open(stamp).read().strip() == h: return
     py = sys.executable.replace('pythonw.exe', 'python.exe')
     print('instalando bibliotecas novas')
-    r = subprocess.run([py, '-m', 'pip', 'install', '--no-warn-script-location', '-r', req], creationflags=NOWIN,
+    r = subprocess.run([py, '-m', 'pip', 'install', '--no-warn-script-location', '--no-build-isolation', '-r', req], creationflags=NOWIN,
                        stdout=_log, stderr=_log)
     if r.returncode == 0:
         try: open(stamp, 'w').write(h)

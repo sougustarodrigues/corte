@@ -4,6 +4,11 @@ import numpy as np
 from . import ff
 
 _MODELS = {}
+_NO_GPU = [False]  # vira True se a placa de video falhar (ex.: falta cublas64_12.dll)
+
+def _gpu_error(e):
+    t = str(e).lower()
+    return any(k in t for k in ('cublas', 'cudnn', 'cuda', 'cannot be loaded', '.dll'))
 
 def load_model(name):
     if name in _MODELS:
@@ -13,7 +18,7 @@ def load_model(name):
     model = None
     try:
         import ctranslate2
-        if ctranslate2.get_cuda_device_count() > 0:  # placa NVIDIA: bem mais rapido
+        if not _NO_GPU[0] and not os.environ.get('CORTE_SEM_GPU') and ctranslate2.get_cuda_device_count() > 0:  # placa NVIDIA: bem mais rapido
             model = WhisperModel(path, device='cuda', compute_type='float16')
     except Exception:
         model = None
@@ -34,6 +39,18 @@ def transcribe(path, src_index, tmp_dir, model_name='small', language='pt', prog
     model = load_model(model_name)
     a = audio_array(path, os.path.join(tmp_dir, f'audio_{src_index}.wav'))
     dur = len(a) / 16000 or 1
+    try:
+        return _run(model, a, dur, src_index, language, say)
+    except Exception as e:
+        if not _gpu_error(e) or _NO_GPU[0]:
+            raise
+        # a placa NVIDIA nao tem as bibliotecas CUDA: segue no processador
+        _NO_GPU[0] = True
+        _MODELS.clear()
+        say(0.02, 'Placa de vídeo indisponível, transcrevendo no processador')
+        return _run(load_model(model_name), a, dur, src_index, language, say)
+
+def _run(model, a, dur, src_index, language, say):
     segs, info = model.transcribe(a, language=language, word_timestamps=True, vad_filter=False,
                                   initial_prompt='Transcrição literal, com hesitações: é... hum... tipo, né, então, assim.')
     words = []
