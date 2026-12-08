@@ -20,7 +20,12 @@ Add-Content $pth.FullName 'Lib\site-packages'
 $getpip = Join-Path $env:TEMP 'get-pip.py'
 Invoke-WebRequest 'https://bootstrap.pypa.io/get-pip.py' -OutFile $getpip
 & "$Rt\python.exe" $getpip --no-warn-script-location
-& "$Rt\python.exe" -m pip install --no-warn-script-location -r (Join-Path $Root 'requirements.txt')
+# O Python "embeddable" ignora o ambiente isolado que o pip cria para compilar pacotes
+# (ex.: proxy_tools, do pywebview). Por isso instalamos setuptools/wheel antes
+# e compilamos sem isolamento.
+& "$Rt\python.exe" -m pip install --no-warn-script-location setuptools wheel
+if ($LASTEXITCODE -ne 0) { throw 'pip (setuptools) falhou' }
+& "$Rt\python.exe" -m pip install --no-warn-script-location --no-build-isolation -r (Join-Path $Root 'requirements.txt')
 if ($LASTEXITCODE -ne 0) { throw 'pip falhou' }
 
 # carimbo: o Corte. só reinstala bibliotecas se o requirements.txt mudar numa atualização
