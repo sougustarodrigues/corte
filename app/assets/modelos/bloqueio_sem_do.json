@@ -1,0 +1,40 @@
+{
+  "nome": "Bloqueio sem dó",
+  "origem": "Vídeo de referência (1:09, 16 cortes) — estilo copiado, sem imagens nem áudio do original",
+  "ritmo": {
+    "corte_medio_s": 4.3,
+    "tirar_pausas": true,
+    "zoom_nos_cortes": [1.0, 1.18, 1.0, 1.28],
+    "zoom_quando": "frases de impacto e viradas"
+  },
+  "titulos": {
+    "tipo": "pilha",
+    "descricao": "Frase montada palavra por palavra enquanto é falada; conectores pequenos e a palavra-chave gigante, empilhados e centralizados",
+    "fonte": "Montserrat ExtraBold",
+    "caixa": "alta",
+    "cor": "#F4D4AC",
+    "sombra": "suave e larga (mais forte em fundo claro)",
+    "entrelinha": 0.86,
+    "escala_palavra_chave": 2.6,
+    "escala_conector": 1.0,
+    "posicao": "acima da cabeça; se não couber, sobre o peito, nunca sobre os olhos",
+    "frequencia": "um bloco a cada ~6 s, só nas frases fortes",
+    "duracao": "fica até o fim da frase e some de uma vez"
+  },
+  "legendas": {
+    "tipo": "mini",
+    "descricao": "Entre os blocos, legenda bem pequena e discreta, 1 a 3 palavras",
+    "fonte": "Montserrat SemiBold",
+    "caixa": "normal",
+    "tamanho": 40,
+    "cor": "#FFFFFF",
+    "posicao_y": 1180,
+    "mostrar_durante_titulos": false
+  },
+  "provas_visuais": {
+    "descricao": "Print de tela (número, comentário, notificação) entra com um pop no topo quando a fala cita um dado",
+    "origem": "biblioteca de B-roll/imagens do usuário"
+  },
+  "cor": { "grade": "natural", "notas": "contraste baixo, pele quente, sem filtro pesado" },
+  "som": { "musica": "nenhuma ou muito baixa", "efeitos": "quase nenhum, só um pop nas provas visuais", "lufs": -14 }
+}

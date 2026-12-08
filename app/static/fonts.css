@@ -1,0 +1,12 @@
+@font-face{font-family:'Inter';font-weight:400;font-display:swap;src:url(fonts/inter-400.woff2) format('woff2')}
+@font-face{font-family:'Inter';font-weight:500;font-display:swap;src:url(fonts/inter-500.woff2) format('woff2')}
+@font-face{font-family:'Inter';font-weight:600;font-display:swap;src:url(fonts/inter-600.woff2) format('woff2')}
+@font-face{font-family:'Inter';font-weight:700;font-display:swap;src:url(fonts/inter-700.woff2) format('woff2')}
+@font-face{font-family:'Bricolage Grotesque';font-weight:600;font-display:swap;src:url(fonts/brico-600.woff2) format('woff2')}
+@font-face{font-family:'Bricolage Grotesque';font-weight:800;font-display:swap;src:url(fonts/brico-800.woff2) format('woff2')}
+@font-face{font-family:'Instrument Serif';font-style:italic;font-display:swap;src:url(fonts/instrument-serif.ttf) format('truetype')}
+/* fontes do vídeo (as mesmas do render), para os textos ao vivo no player */
+@font-face{font-family:'V Anton';src:url(/fontes-video/anton.ttf)}
+@font-face{font-family:'V Serif';src:url(/fontes-video/serif.ttf)}
+@font-face{font-family:'V Mont800';src:url(/fontes-video/mont800.ttf)}
+@font-face{font-family:'V Mont600';src:url(/fontes-video/mont600.ttf)}
