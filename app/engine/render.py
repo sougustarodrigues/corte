@@ -398,6 +398,10 @@ GRADES = {
     'none': 'null',
 }
 
+# remoção de ruído da voz (ffmpeg afftdn: tira chiado, ventilador, ar-condicionado)
+DENOISE = {'off': '', 'leve': 'afftdn=nr=8:nf=-38:tn=1', 'medio': 'afftdn=nr=14:nf=-32:tn=1',
+           'forte': 'afftdn=nr=30:nf=-25:tn=1'}
+
 def render(plan, pdir, out_path, preview=False, sources_dir=None, lib=None, progress=None, texts=True):
     """pdir: pasta do projeto (cache fica em pdir/cache). lib: dict com pastas da biblioteca."""
     lib = lib or {}
@@ -499,7 +503,8 @@ def render(plan, pdir, out_path, preview=False, sources_dir=None, lib=None, prog
     chain.append(f'{cur}{grade}{noise}[g]')
     chain.append(f'[g][1:v]overlay=format=auto:shortest=1,fade=t=in:st=0:d=0.25,fade=t=out:st={max(0, total - 0.5):.2f}:d=0.5,format=yuv420p[v]')
     vlufs = float(au.get('lufs', -14)) - 1
-    chain.append(f'[0:a]highpass=f=80,equalizer=f=3200:t=q:w=1.2:g=2.5,equalizer=f=250:t=q:w=1:g=-2,'
+    dn = DENOISE.get(au.get('denoise', 'off'), '')
+    chain.append(f'[0:a]highpass=f=80,{dn + "," if dn else ""}equalizer=f=3200:t=q:w=1.2:g=2.5,equalizer=f=250:t=q:w=1:g=-2,'
                  f'acompressor=threshold=-20dB:ratio=3:attack=8:release=120,loudnorm=I={vlufs}:TP=-1.5:LRA=8,'
                  f'volume={float(au.get("voice_vol", 1.0)):.2f},asplit[vo][key]')
     chain.append(f'[2:a]aecho=0.8:0.7:90|160:0.35|0.25,volume={float(au.get("music_vol", 0.55)):.2f}[m0]')

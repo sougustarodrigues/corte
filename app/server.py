@@ -32,7 +32,7 @@ DEFAULT_IDENT = [{'id': 'meu-canal', 'name': 'Meu canal', 'accent': '#F2B33D', '
                   'serif_font': 'serif', 'bold_font': 'mont800', 'grade': 'cinema', 'lut': None, 'music': 'synth', 'notes': ''}]
 def settings(): return {**{'ai_mode': 'auto', 'api_key': '', 'model': 'claude-sonnet-5-5', 'whisper': 'small',
                            'drive_exports': True, 'drive_backup': True, 'drive_backup_full': False, 'drive_dir': '',
-                           'cli_model': 'sonnet'}, **uso.DEFAULTS, **jload(SETTINGS, {})}
+                           'cli_model': 'sonnet', 'denoise': 'medio', 'denoise_auto': True}, **uso.DEFAULTS, **jload(SETTINGS, {})}
 USAGE = uso.Usage(os.path.join(DATA, 'uso.jsonl'))
 WORK = os.path.join(DATA, 'claude'); os.makedirs(WORK, exist_ok=True)  # pasta vazia: sem CLAUDE.md de projeto
 def identities(): return jload(IDENT, None) or DEFAULT_IDENT
@@ -191,6 +191,7 @@ def pipeline(pid, prog):
     jsave(os.path.join(d, 'transcricao.json'), words)
     ident = next((i for i in identities() if i['id'] == p.get('identity')), identities()[0])
     plan = planner.base_plan(sources, words, ident)
+    plan['audio']['denoise'] = s.get('denoise', 'medio') if s.get('denoise_auto', True) else 'off'
     if p.get('mode') == 'montar':
         plan['segments'] = planner.rebuild_segments(plan)['segments']
     plan_save(pid, plan)
@@ -256,7 +257,25 @@ def first_edit(pid, prog):
     p['state'] = 'processando'; psave(pid, p)
     if not ask_ai(pid, prompt, 'first', lambda a, m: prog(0.2, m), image=sheet if os.path.exists(sheet) else None):
         return
-    do_preview(pid, lambda a, m: prog(0.4 + 0.6 * a, m))
+    version_previews(pid, lambda a, m: prog(0.3 + 0.7 * a, m))
+
+def version_previews(pid, prog, only=None):
+    """Monta uma prévia leve de cada versão (no PC, 0 tokens), uma de cada vez.
+    A tela de versões já mostra a primeira enquanto as outras terminam."""
+    vs = jload(os.path.join(pdir(pid), 'versoes.json'), [])
+    vd = os.path.join(pdir(pid), 'versoes'); os.makedirs(vd, exist_ok=True)
+    p = pload(pid); p['state'] = 'versoes'; p.setdefault('versions_ready', []); psave(pid, p)
+    todo = [k for k in range(len(vs)) if (only is None or k in only)]
+    for n, k in enumerate(todo):
+        out = os.path.join(vd, f'v{k}.mp4')
+        def sub(a, m, n=n, k=k):
+            prog((n + a) / len(todo), f'Prévia {chr(65 + k)}: {m}')
+            VPROG[pid] = {'k': k, 'pct': round(a, 3)}
+        render.render(json.loads(json.dumps(vs[k]['plan'])), pdir(pid), out, preview=True, lib=libdirs(), progress=sub, texts=True)
+        p = pload(pid); r = set(p.get('versions_ready', [])); r.add(k); p['versions_ready'] = sorted(r); p['versions_v'] = int(time.time()); psave(pid, p)
+    VPROG.pop(pid, None)
+
+VPROG = {}
 
 # ---------------------------------------------------------------- API
 app = FastAPI(title='Corte.')
@@ -282,7 +301,8 @@ def set_settings(body: dict = Body(...)):
         if k in body: s[k] = max(5, min(100, int(body[k])))
     if 'week_reset_day' in body: s['week_reset_day'] = max(0, min(6, int(body['week_reset_day'])))
     if 'drive_dir' in body: s['drive_dir'] = str(body['drive_dir']).strip()
-    for k in ('read_claude_code', 'drive_exports', 'drive_backup', 'drive_backup_full'):
+    if body.get('denoise') in ('off', 'leve', 'medio', 'forte'): s['denoise'] = body['denoise']
+    for k in ('read_claude_code', 'drive_exports', 'drive_backup', 'drive_backup_full', 'denoise_auto'):
         if k in body: s[k] = bool(body[k])
     if 'week_reset_time' in body and re.fullmatch(r'\d{1,2}:\d{2}', body['week_reset_time']): s['week_reset_time'] = body['week_reset_time']
     for k in ('confirm_estimate', 'queue_one_by_one', 'queue_wait_window'):
@@ -505,8 +525,21 @@ def export(pid: str, body: dict = Body(default={})):
 @app.get('/api/projetos/{pid}/versoes')
 def versions(pid: str):
     vs = jload(os.path.join(pdir(pid), 'versoes.json'), [])
-    return {'versions': [{k: v[k] for k in ('name', 'note', 'duration', 'cuts') if k in v} for v in vs],
-            'chosen': pload(pid).get('version', 0)}
+    p = pload(pid); ready = set(p.get('versions_ready', []))
+    ready = {k for k in ready if os.path.exists(os.path.join(pdir(pid), 'versoes', f'v{k}.mp4'))}
+    j = JOBS.get(p.get('job') or '', {})
+    return {'versions': [{**{k: v[k] for k in ('name', 'note', 'duration', 'cuts') if k in v},
+                          'ready': i in ready, 'denoise': (v.get('plan', {}).get('audio') or {}).get('denoise', 'off')} for i, v in enumerate(vs)],
+            'chosen': p.get('version', 0), 'stamp': p.get('versions_v', 0),
+            'working': j.get('status') == 'running', 'progress': VPROG.get(pid)}
+
+@app.post('/api/projetos/{pid}/versoes/previas')
+def version_previews_missing(pid: str):
+    """Projetos antigos: monta as prévias que faltam."""
+    vs = jload(os.path.join(pdir(pid), 'versoes.json'), [])
+    miss = [k for k in range(len(vs)) if not os.path.exists(os.path.join(pdir(pid), 'versoes', f'v{k}.mp4'))]
+    if not miss: return {'job': None}
+    return {'job': job(pid, 'versoes', lambda prog: version_previews(pid, prog, miss))}
 
 def _with_hook(pid, plan):
     h = pload(pid).get('hook')
@@ -827,10 +860,29 @@ def get_job(jid: str):
     if jid not in JOBS: raise HTTPException(404)
     return JOBS[jid]
 
+def _noise_clip(pid, f):
+    """6 s da voz com o nível de ruído pedido (f = 'nivel:tempo'), para ouvir antes/depois."""
+    try:
+        lvl, t = (f.split(':') + ['0'])[:2]; t = max(0.0, float(t))
+    except ValueError:
+        return None
+    if lvl not in render.DENOISE: return None
+    plan = plan_load(pid)
+    if not plan: return None
+    seg = plan['segments'][0] if plan.get('segments') else {'src': 0}
+    src = plan['sources'][seg.get('src', 0)]['path']
+    out = os.path.join(pdir(pid), 'cache', f'ruido_{lvl}_{int(t * 10)}.wav')
+    if not os.path.exists(out):
+        af = 'highpass=f=80,' + (render.DENOISE[lvl] + ',' if render.DENOISE[lvl] else '') + 'loudnorm=I=-16:TP=-1.5'
+        ff.run(['-ss', f'{t:.2f}', '-t', '6', '-i', src, '-vn', '-af', af, '-ac', '1', '-ar', '44100', out])
+    return out
+
 @app.get('/midia/projetos/{pid}/{kind}')
 def proj_media(pid: str, kind: str, f: str = ''):
     d = pdir(pid)
     path = {'previa': os.path.join(d, 'previa.mp4'), 'capa': os.path.join(d, 'capa.jpg'),
+            'versao': os.path.join(d, 'versoes', f'v{int(f)}.mp4') if f.isdigit() else None,
+            'ruido': _noise_clip(pid, f) if kind == 'ruido' else None,
             'exportado': os.path.join(d, 'exportados', safe(f)), 'folha': os.path.join(d, 'cache', 'folha.jpg'),
             'fonte': (lambda ps: os.path.join(d, 'fontes', ps[int(f)]) if f.isdigit() and int(f) < len(ps) else None)(pload(pid).get('sources', []))}.get(kind)
     if not path or not os.path.isfile(path): raise HTTPException(404)

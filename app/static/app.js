@@ -89,7 +89,7 @@ setInterval(async () => {
 // ---------------------------------------------------------------- início
 const STATE_TAG = {
   processando: ['Processando', 'gray'], revisao: ['Revisar falas', 'warn'], aguardando_ia: ['Esperando o Claude', 'warn'],
-  renderizando: ['Gerando prévia', 'gray'], editor: ['Pronto', ''], erro: ['Erro', 'bad'], na_fila: ['Na fila', 'warn'], sem_videos: ['Repor vídeos', 'warn'],
+  renderizando: ['Gerando prévia', 'gray'], versoes: ['Escolher versão', 'warn'], editor: ['Pronto', ''], erro: ['Erro', 'bad'], na_fila: ['Na fila', 'warn'], sem_videos: ['Repor vídeos', 'warn'],
 };
 function greet() { const h = new Date().getHours(); return h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'; }
 let PENDING_FILES = null;
@@ -243,6 +243,7 @@ async function pageProject(pid, sub) {
   for (; ;) {
     if (!alive) return;
     const r = await api('/api/projetos/' + pid); const p = r.project;
+    if (r.job && r.job.status === 'running' && p.state === 'versoes' && (p.versions_ready || []).length) return pageVersions(pid, p);
     if (r.job && r.job.status === 'running') {
       APP.innerHTML = jobScreen(p.state === 'renderizando' ? 'Gerando a prévia' : p.state === 'processando' && r.plan ? 'O Claude está montando as versões' : 'Preparando ' + p.name);
       const j = await waitJob(r.job.id, () => alive);
@@ -275,13 +276,20 @@ async function pageProject(pid, sub) {
     if (sub === 'versoes') return pageVersions(pid, p);
     if (sub === 'post') return pagePost(pid, p);
     if (!r.plan) { APP.innerHTML = layout('', '<h1>Projeto sem edição</h1><p class="muted">O processamento não terminou.</p>'); return; }
-    if (sub !== 'editor' && p.version !== undefined && !p.version_seen) return pageVersions(pid, p);
+    if (p.state === 'versoes' || (sub !== 'editor' && p.version !== undefined && !p.version_seen)) return pageVersions(pid, p);
     return pageEditor(pid, r);
   }
 }
 async function delProject(pid) {
   if (!confirm('Apagar este projeto e os vídeos dele? Não dá para desfazer.')) return;
   await api('/api/projetos/' + pid, { method: 'DELETE' }); location.hash = '#/';
+}
+
+const DN = [['off', 'Desligado'], ['leve', 'Leve'], ['medio', 'Médio'], ['forte', 'Forte']];
+let CLIP = null;
+function playClip(url) {
+  if (CLIP) CLIP.pause();
+  CLIP = new Audio(url); toast('Preparando o trecho…'); CLIP.play().catch(e => toast('Não deu para tocar o trecho'));
 }
 
 // trecho do vídeo original tocando escondido (para "ouvir")
@@ -343,20 +351,26 @@ async function pageReview(pid, p) {
 async function pageVersions(pid, p) {
   const V = await api(`/api/projetos/${pid}/versoes`); const r = await api('/api/projetos/' + pid);
   const plan = r.plan; const hook = p.hook; const first = (plan.segments[0] || { in: 0 });
-  const lastFirst = (ST.usage_last || {});
-  void lastFirst;
+  const thumb = `/midia/projetos/${pid}/quadro?t=${(first.in + 0.6).toFixed(2)}&src=${first.src || 0}`;
+  const vMedia = (v, k) => v.ready
+    ? `<video class="vthumb" src="/midia/projetos/${pid}/versao?f=${k}&v=${V.stamp}" poster="${thumb}" controls playsinline preload="metadata" ${k === 0 ? '' : 'muted'}></video>`
+    : `<div class="vthumb vwait" style="background-image:url('${thumb}')"><div class="vprog"><div class="row" style="justify-content:space-between"><b>Prévia ${String.fromCharCode(65 + k)}</b><span id="vp${k}">${V.working ? 'na fila' : 'falta montar'}</span></div><div class="meter"><i id="vpb${k}" style="width:0%"></i></div></div></div>`;
   APP.innerHTML = `<div class="bar"><a class="link" href="#/">← Projetos</a><span class="title">Escolha a versão</span><span class="muted">${esc(p.name)}</span><span class="grow"></span>
-      <span class="tag gray">As 3 vieram numa só resposta do Claude</span></div>
-    <div style="padding:22px 28px 6px" class="row"><h1>Três jeitos de contar a mesma história</h1><span class="serif" style="font-size:20px">escolha uma, depois ajuste no editor</span></div>
+      <span class="tag gray">Prévias montadas no seu PC · 0% do limite</span></div>
+    <div style="padding:22px 28px 6px" class="row"><h1>Assista às três e decida</h1><span class="serif" style="font-size:20px">dá pra trocar de versão depois</span></div>
     <div class="row" style="align-items:flex-start;gap:20px;padding:14px 28px 28px">
-      <div class="grid" style="flex:999 1 640px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">
-      ${V.versions.map((v, k) => `<article class="vcard ${V.chosen === k ? 'on' : ''}">
+      <div class="col" style="flex:999 1 720px;gap:12px">
+      <div class="row" style="gap:10px"><button class="btn" id="all3">${ICON.play} Tocar as 3 juntas</button>
+        <span class="muted small">Som de:</span><div class="seg" id="ear">${V.versions.map((v, k) => `<button class="${k === 0 ? 'on' : ''}" data-ear="${k}">${String.fromCharCode(65 + k)}</button>`).join('')}</div>
+        <span class="grow"></span>${V.versions.some(v => !v.ready) && !V.working ? '<button class="btn sm primary" id="mk">Montar as prévias</button>' : ''}</div>
+      <div class="grid" style="grid-template-columns:repeat(${Math.max(1, V.versions.length)},minmax(0,1fr))">
+      ${V.versions.map((v, k) => `<article class="vcard ${V.chosen === k ? 'on' : ''}" id="vc${k}">
         <div class="row" style="gap:8px"><b style="font-size:15px">${String.fromCharCode(65 + k)} · ${esc(v.name)}</b>${k === 0 ? '<span class="tag">Mais parecida com seu gosto</span>' : ''}</div>
-        <div class="vthumb" style="background-image:url('/midia/projetos/${pid}/quadro?t=${(first.in + 0.6).toFixed(2)}&src=${first.src || 0}')"></div>
-        <div class="row muted" style="gap:14px"><span><b style="color:var(--text)">${mmss(v.duration)}</b> duração</span><span><b style="color:var(--text)">${v.cuts}</b> cortes</span></div>
+        <div class="vbox" id="vb${k}">${vMedia(v, k)}</div>
+        <div class="row muted" style="gap:14px"><span><b style="color:var(--text)">${mmss(v.duration)}</b> duração</span><span><b style="color:var(--text)">${v.cuts}</b> cortes</span>${v.denoise && v.denoise !== 'off' ? '<span>ruído removido</span>' : ''}</div>
         <p style="margin:0;line-height:1.5">${esc(v.note)}</p>
-        <button class="btn ${V.chosen === k ? 'primary' : ''}" data-v="${k}" style="margin-top:auto">${V.chosen === k ? 'Abrir esta' : 'Usar esta'}</button></article>`).join('')}
-      </div>
+        <button class="btn ${V.chosen === k ? 'primary' : ''}" data-v="${k}" style="margin-top:auto" ${v.ready ? '' : 'disabled'}>Escolher a ${String.fromCharCode(65 + k)}${V.chosen === k ? ' e ir pro editor' : ''}</button></article>`).join('')}
+      </div></div>
       ${hook ? `<aside class="card col" style="flex:1 1 300px;max-width:380px">
         <div class="row" style="gap:10px"><span class="tag">Claude</span><b>Sugestão de gancho</b></div>
         <div style="line-height:1.5">Começar com <b>"${esc(hook.text)}"</b> (${mmss(plan.words[hook.from].s)})</div>
@@ -369,7 +383,31 @@ async function pageVersions(pid, p) {
         <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px"><button class="btn" id="h-off">${hook.on ? 'Tirar gancho' : 'Ignorar'}</button><button class="btn primary" id="h-on" ${hook.on ? 'disabled' : ''}>${hook.on ? 'Gancho aplicado' : 'Usar gancho'}</button></div>
       </aside>` : ''}
     </div>
-    <p class="muted" style="padding:0 28px 28px">Escolher, trocar de versão ou ligar o gancho é feito no seu PC: não gasta tokens.</p>`;
+    <p class="muted" style="padding:0 28px 28px">As prévias são leves (resolução menor) e ficam prontas uma de cada vez: dá pra assistir enquanto as outras terminam. Escolher, trocar de versão ou ligar o gancho é feito no seu PC e não gasta nada do limite.</p>`;
+  // som: só a versão escolhida em "Som de" toca com áudio
+  let ear = 0;
+  const vids = () => V.versions.map((v, k) => $('#vb' + k + ' video'));
+  const setEar = k => { ear = k; $$('[data-ear]').forEach(b => b.classList.toggle('on', +b.dataset.ear === k)); vids().forEach((el, i) => { if (el) el.muted = i !== k; }); };
+  $$('[data-ear]').forEach(b => b.onclick = () => setEar(+b.dataset.ear));
+  const hookVideo = k => { const el = $('#vb' + k + ' video'); if (el) el.onplay = () => { if (!el._all) setEar(k); el._all = false; }; };
+  V.versions.forEach((v, k) => hookVideo(k));
+  $('#all3').onclick = () => { const vs = vids().filter(Boolean); const playing = vs.some(el => !el.paused);
+    vs.forEach(el => { if (playing) el.pause(); else { el._all = true; el.currentTime = 0; el.play().catch(() => { }); } }); setEar(ear); };
+  if ($('#mk')) $('#mk').onclick = async () => { await api(`/api/projetos/${pid}/versoes/previas`, { method: 'POST' }); pageVersions(pid, p); };
+  // enquanto monta: atualiza o progresso e troca o cartão quando a prévia fica pronta
+  const poll = async () => {
+    if (!document.getElementById('vb0')) return;
+    let W; try { W = await api(`/api/projetos/${pid}/versoes`); } catch (e) { return setTimeout(poll, 3000); }
+    W.versions.forEach((v, k) => {
+      if (v.ready && !V.versions[k].ready) { V.versions[k].ready = true; V.stamp = W.stamp; $('#vb' + k).innerHTML = vMedia(V.versions[k], k); hookVideo(k); setEar(ear);
+        const b = $(`[data-v="${k}"]`); if (b) b.disabled = false; }
+      else if (!v.ready) { const t = $('#vp' + k), bar = $('#vpb' + k);
+        if (W.progress && W.progress.k === k) { if (t) t.textContent = Math.round(W.progress.pct * 100) + '%'; if (bar) bar.style.width = (W.progress.pct * 100) + '%'; }
+        else if (t) t.textContent = W.working ? 'na fila' : 'falta montar'; }
+    });
+    if (W.working || W.versions.some(v => !v.ready && W.working)) setTimeout(poll, 1500);
+  };
+  if (V.working) setTimeout(poll, 1500);
   $$('[data-v]').forEach(b => b.onclick = async () => {
     const k = +b.dataset.v;
     if (V.chosen === k) { await api(`/api/projetos/${pid}/visto`, { method: 'POST' }); location.hash = '#/p/' + pid + '/editor'; return; }
@@ -797,10 +835,18 @@ async function pageEditor(pid, r) {
     const h = `<div class="kicker">Música</div><select id="s-music"><option value="" ${!a.music ? 'selected' : ''}>Sem música</option><option value="synth" ${a.music === 'synth' ? 'selected' : ''}>Trilha sintetizada</option>${ST.library.music.map(m => `<option ${a.music === m.file ? 'selected' : ''}>${esc(m.file)}</option>`).join('')}</select>
       ${slider('Volume da música', 's-mv', a.music_vol, 0, 1.5, 0.05)}${slider('Volume dos efeitos', 's-fv', a.sfx_vol, 0, 1.5, 0.05)}${slider('Volume da voz', 's-vv', a.voice_vol, 0.3, 2, 0.05)}
       <div class="muted small">A música abaixa sozinha quando você fala. O volume final fica no padrão do Instagram (-14 LUFS).</div>
+      <div class="kicker">Remover ruído da voz</div>
+      <div class="seg" id="s-dn">${DN.map(([k, t]) => `<button data-dn="${k}" class="${(a.denoise || 'off') === k ? 'on' : ''}">${t}</button>`).join('')}</div>
+      <div class="muted small">Tira chiado, ar-condicionado, ventilador e barulho de fundo constante. Forte limpa mais, mas pode deixar a voz um pouco metálica.</div>
+      <div class="row" style="gap:6px"><button class="btn sm" id="dn-a">${ICON.play} Ouvir antes</button><button class="btn sm" id="dn-b">${ICON.play} Ouvir depois</button><span class="muted small">6 s · no seu PC</span></div>
       <div class="kicker">Efeito no cursor (${fmt(now())})</div>
       <div class="row" style="gap:6px">${SFX_KINDS.map(k => `<button class="btn sm" data-sfx="${k}">${k}</button>`).join('')}${ST.library.sfx.map(x => `<button class="btn sm" data-sfxf="${esc(x.file)}">${esc(x.file)}</button>`).join('')}</div>`;
     bindInsp = () => {
       $('#s-music').onchange = e => commit(p => p.audio.music = e.target.value || null, true);
+      $$('[data-dn]').forEach(b => b.onclick = () => { $$('[data-dn]').forEach(x => x.classList.toggle('on', x === b)); commit(p => p.audio.denoise = b.dataset.dn, true); });
+      const t0 = ((P().segments[0] || {}).in || 0).toFixed(1);
+      $('#dn-a').onclick = () => playClip(`/midia/projetos/${pid}/ruido?f=off:${t0}`);
+      $('#dn-b').onclick = () => { const l = P().audio.denoise || 'off'; if (l === 'off') return toast('Escolha um nível (Leve, Médio ou Forte) para ouvir o depois'); playClip(`/midia/projetos/${pid}/ruido?f=${l}:${t0}`); };
       bindSlider('s-mv', (p, v) => p.audio.music_vol = v, true); bindSlider('s-fv', (p, v) => p.audio.sfx_vol = v, true); bindSlider('s-vv', (p, v) => p.audio.voice_vol = v, true);
       $$('[data-sfx]').forEach(b => b.onclick = () => commit(p => { p.sfx.push({ id: uid(), t: +now().toFixed(2), kind: b.dataset.sfx }); p.sfx.sort((x, y) => x.t - y.t); }, true));
       $$('[data-sfxf]').forEach(b => b.onclick = () => commit(p => { p.sfx.push({ id: uid(), t: +now().toFixed(2), kind: 'file', file: b.dataset.sfxf }); p.sfx.sort((x, y) => x.t - y.t); }, true));
@@ -1085,6 +1131,8 @@ async function pageSettings() {
       <div class="seg light" role="group">${[['auto', 'Automático'], ['cli', 'Claude Code'], ['api', 'Chave da API'], ['manual', 'Manual']].map(([k, v]) => `<button data-am="${k}" class="${s.ai_mode === k ? 'on' : ''}">${v}</button>`).join('')}</div>
       <div id="apibox" style="${s.ai_mode === 'api' ? '' : 'display:none'}" class="col"><label class="f">Chave da API<input type="text" id="key" value="${esc(s.api_key)}" placeholder="sk-ant-…"></label></div>
       <label class="f">Transcrição <span class="h">Modelos maiores erram menos, mas demoram mais.</span><select id="wh">${['base', 'small', 'medium'].map(m => `<option ${s.whisper === m ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
+      <label class="f">Remover ruído da voz <span class="h">Vale para todo vídeo novo (e já entra nas 3 prévias). Cada vídeo pode mudar no editor, aba Áudio.</span>
+        <select id="dn">${DN.map(([k, t]) => `<option value="${k}" ${(s.denoise_auto === false ? 'off' : (s.denoise || 'medio')) === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <label class="f">Seu nome<input type="text" id="un" value="${esc(s.user_name || 'Gusta')}"></label>
       <div class="row"><span class="grow"></span><button class="btn primary" id="saves">Salvar</button></div></section>
     <section class="card row"><div class="grow"><b>Atualizações</b><div class="muted small">Versão ${esc(ST.version || '')} · procura novas versões no GitHub uma vez por dia</div>
@@ -1097,7 +1145,7 @@ async function pageSettings() {
   $('#dsave').onclick = async () => { await api('/api/configuracoes', { method: 'POST', body: { drive_exports: $('#de').checked, drive_backup: $('#db').checked, drive_backup_full: $('[name=bk]:checked').value === '1', drive_dir: $('#dd').value } }); toast('Salvo'); route(); };
   $('#dcopy').onclick = async () => { const r = await api('/api/drive/copiar', { method: 'POST' }); toast(r.copied ? `${r.copied} projeto(s) copiado(s) para o Drive` : 'Tudo já estava copiado'); route(); };
   $('#drest').onclick = () => restoreDialog(D);
-  $('#saves').onclick = async () => { await api('/api/configuracoes', { method: 'POST', body: { ai_mode: mode, api_key: $('#key').value, whisper: $('#wh').value, user_name: $('#un').value } }); toast('Salvo'); route(); };
+  $('#saves').onclick = async () => { await api('/api/configuracoes', { method: 'POST', body: { ai_mode: mode, api_key: $('#key').value, whisper: $('#wh').value, user_name: $('#un').value, denoise_auto: $('#dn').value !== 'off', denoise: $('#dn').value === 'off' ? 'medio' : $('#dn').value } }); toast('Salvo'); route(); };
   const saveRules = async rules => { await api('/api/gosto', { method: 'PUT', body: { rules } }); route(); };
   $('#addr').onclick = () => { const t = prompt('Nova regra (ex.: Cor natural, sem filtro quente)'); if (t) saveRules([...G.rules, t]); };
   $$('[data-r]').forEach(i => i.onchange = () => { const R = [...G.rules]; R[+i.dataset.r] = i.value; saveRules(R); });
