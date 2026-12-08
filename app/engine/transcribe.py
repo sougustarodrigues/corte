@@ -10,7 +10,27 @@ def _gpu_error(e):
     t = str(e).lower()
     return any(k in t for k in ('cublas', 'cudnn', 'cuda', 'cannot be loaded', '.dll'))
 
+def _nvidia_dlls():
+    """Bibliotecas da NVIDIA instaladas pelo pip (nvidia-cublas-cu12, nvidia-cudnn-cu12):
+    avisa o Windows onde estao, sem depender do PATH."""
+    if os.name != 'nt': return
+    import site, sys
+    roots = [os.path.join(os.path.dirname(sys.executable), 'Lib', 'site-packages')]
+    try: roots += site.getsitepackages()
+    except Exception: pass
+    for r in roots:
+        nv = os.path.join(r, 'nvidia')
+        if not os.path.isdir(nv): continue
+        for sub in os.listdir(nv):
+            b = os.path.join(nv, sub, 'bin')
+            if os.path.isdir(b):
+                try: os.add_dll_directory(b)
+                except Exception: pass
+                if b not in os.environ.get('PATH', ''):
+                    os.environ['PATH'] = b + os.pathsep + os.environ.get('PATH', '')
+
 def load_model(name):
+    _nvidia_dlls()
     if name in _MODELS:
         return _MODELS[name]
     from faster_whisper import WhisperModel
