@@ -177,7 +177,13 @@ def apply_ai(pid, text, kind):
                                          'hashtags': [str(x).lstrip('#') for x in po.get('hashtags', [])][:12]}
         p['version'] = 0
     else:
+        before = json.dumps(plan, sort_keys=True)
         plan = planner.apply_edit(plan, r)
+        changed = json.dumps(plan, sort_keys=True) != before
+        msg = str(r.get('msg') or '').strip()[:300]
+        p['last_ai_reply'] = (msg or 'Pronto, ajustei.') if changed else \
+            ('Não mudei nada. ' + msg if msg else 'Não consegui mudar nada com esse pedido. Tente descrever de outro jeito ou ajuste direto no editor.')
+        p['last_ai_changed'] = changed
     plan_save(pid, plan); p.pop('pending_ai', None); p['state'] = 'renderizando'; psave(pid, p)
 
 def pipeline(pid, prog):
@@ -457,8 +463,10 @@ def ask(pid: str, body: dict = Body(...)):
     chat_add(pid, 'user', req)
     def go(prog):
         if ask_ai(pid, prompt, 'edit', prog):
-            chat_add(pid, 'claude', 'Pronto, ajustei.', pct=USAGE.pct_of(settings(), (USAGE._load() or [{}])[-1].get('tokens') or 0)[0])
-            do_preview(pid, lambda a, m: prog(0.3 + 0.7 * a, m))
+            pp = pload(pid)
+            chat_add(pid, 'claude', pp.get('last_ai_reply') or 'Pronto, ajustei.', pct=USAGE.pct_of(settings(), (USAGE._load() or [{}])[-1].get('tokens') or 0)[0])
+            if pp.get('last_ai_changed', True): do_preview(pid, lambda a, m: prog(0.3 + 0.7 * a, m))
+            else: pp = pload(pid); pp['state'] = 'editor'; psave(pid, pp)
     return {'job': job(pid, 'ask', go)}
 
 @app.post('/api/projetos/{pid}/resposta-ia')

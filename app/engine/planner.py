@@ -182,11 +182,14 @@ Plano atual:
 B-roll disponível: {json.dumps(library.get('broll', []), ensure_ascii=False)}
 LUTs: {json.dumps(library.get('luts', []), ensure_ascii=False)} · Músicas: {json.dumps(library.get('music', []), ensure_ascii=False)}
 Efeitos sintetizados: {SFX} · Cores: {GRADES}
+Áudio: "audio.denoise" remove ruído da voz (chiado, ventilador, ar-condicionado): "off", "leve", "medio" ou "forte". Volumes: music_vol, sfx_vol, voice_vol.
+Cor: "color.lut" (arquivo da lista ou null) e "color.lut_mix" (0 a 1, força da LUT).
 
 {('Regras de gosto: ' + '; '.join(rules)) if rules else ''}
 Pedido de ajuste: {request}
 
 Devolva SOMENTE um JSON com as chaves que mudarem (titles, broll, sfx, captions, color, audio), cada uma com a lista/objeto COMPLETO novo, no mesmo formato do plano atual (campos "t" e "d" em segundos do vídeo final). Não mude o que não foi pedido.
+Inclua sempre "msg": uma frase curta em português dizendo o que você mudou. Se o pedido não puder ser feito com essas chaves (ex.: cortar uma fala, trocar o vídeo), não invente: não mude nada e explique em "msg" o que a pessoa pode fazer no editor.
 Se o pedido mostrar um gosto que vale para todos os vídeos, inclua "rule_suggestion": "regra curta"; senão não inclua.'''
 
 # ------------------------------------------------------------------ aplicar respostas

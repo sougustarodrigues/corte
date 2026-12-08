@@ -497,7 +497,7 @@ def render(plan, pdir, out_path, preview=False, sources_dir=None, lib=None, prog
         local = os.path.join(cache, 'look.cube')
         with open(lut_path, 'rb') as a, open(local, 'wb') as b2: b2.write(a.read())
         mix = float(col.get('lut_mix', 0.7))
-        chain.append(f'{cur}split[l0][l1];[l1]lut3d=file=look.cube[l2];[l0][l2]blend=all_mode=normal:all_opacity={mix:.2f}[lt]')
+        chain.append(f'{cur}split[l0][l1];[l1]lut3d=file=look.cube[l2];[l2][l0]blend=all_mode=normal:all_opacity={mix:.2f}[lt]')
         cur = '[lt]'
     noise = ',noise=alls=5:allf=t' if col.get('grain', True) and col.get('grade', 'cinema') != 'none' else ''
     chain.append(f'{cur}{grade}{noise}[g]')
