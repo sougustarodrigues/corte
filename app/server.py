@@ -748,17 +748,37 @@ def template_del(tid: str):
     jsave(TEMPL, [t for t in templates() if t.get('id') != tid]); return {'ok': True}
 
 # ---------------------------------------------------------------- atualização pelo GitHub
+def _http_get(url, timeout, what):
+    """Baixa da internet com mensagem clara. Se o Windows recusar o certificado, tenta com o do pip."""
+    import urllib.request, urllib.error, ssl
+    req = urllib.request.Request(url, headers={'User-Agent': 'Corte', 'Accept': 'application/vnd.github+json'})
+    ctxs = [None]
+    try:
+        from pip._vendor import certifi
+        ctxs.append(ssl.create_default_context(cafile=certifi.where()))
+    except Exception: pass
+    last = None
+    for ctx in ctxs:
+        try:
+            with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r: return r.read()
+        except urllib.error.HTTPError as e:
+            msg = {404: 'não achei nenhuma versão publicada nesse repositório', 403: 'o GitHub limitou as consultas; tente daqui a uma hora'}.get(e.code, f'o GitHub respondeu {e.code}')
+            raise HTTPException(502, f'Não deu para {what}: {msg}.')
+        except Exception as e:
+            last = e
+    print('falha ao', what, repr(last))
+    raise HTTPException(502, f'Não deu para {what}: {getattr(last, "reason", last)}. Confira a internet e tente de novo.')
+
 def _gh_latest():
     import urllib.request
     rf = os.path.join(os.path.dirname(APP), 'REPO')
     repo = settings().get('update_repo') or os.environ.get('CORTE_REPO', '') or (open(rf, encoding='utf-8').read().strip() if os.path.exists(rf) else '')
     repo = re.sub(r'^https?://github\.com/|\.git$|/$', '', repo.strip())
     if not repo: raise HTTPException(400, 'Nenhum repositório de atualização configurado')
-    req = urllib.request.Request(f'https://api.github.com/repos/{repo}/releases/latest', headers={'User-Agent': 'Corte'})
-    with urllib.request.urlopen(req, timeout=15) as r: rel = json.load(r)
+    rel = json.loads(_http_get(f'https://api.github.com/repos/{repo}/releases/latest', 15, 'procurar atualização'))
     tag = str(rel.get('tag_name', '')).lstrip('vV')
     asset = next((a['browser_download_url'] for a in rel.get('assets', []) if a['name'].endswith('.zip')), None)
-    return tag, asset, rel.get('body', '')
+    return tag, asset, rel.get('body') or ''
 
 def _ver(v): return tuple(int(x) for x in re.findall(r'\d+', v)[:3])
 
@@ -776,8 +796,7 @@ def update_apply():
     if not UPDATE.get('asset'): update_check()
     if not UPDATE.get('asset') or not UPDATE.get('info'): raise HTTPException(400, 'Nenhuma versão nova')
     tmp = tempfile.mkdtemp(); z = os.path.join(tmp, 'nova.zip')
-    req = urllib.request.Request(UPDATE['asset'], headers={'User-Agent': 'Corte'})
-    with urllib.request.urlopen(req, timeout=300) as r, open(z, 'wb') as f: shutil.copyfileobj(r, f)
+    with open(z, 'wb') as f: f.write(_http_get(UPDATE['asset'], 300, 'baixar a atualização'))
     with zipfile.ZipFile(z) as zf:
         for n in zf.namelist():
             if n.startswith('/') or '..' in n.split('/'): raise HTTPException(400, 'Pacote inválido')

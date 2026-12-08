@@ -76,6 +76,15 @@ async function route() {
   } catch (e) { APP.innerHTML = `<div class="page"><h1>Algo deu errado</h1><pre class="prompt">${esc(e.message)}</pre><a class="btn" href="#/">Voltar ao início</a></div>`; }
 }
 window.addEventListener('hashchange', route);
+// medidor de uso da lateral: atualiza sozinho a cada 30 s (sem gastar nada do seu limite)
+setInterval(async () => {
+  if (document.hidden) return;
+  try {
+    ST.usage = await api('/api/uso');
+    const el = document.querySelector('.mini-meter');
+    if (el) el.outerHTML = usageMini(ST.usage);
+  } catch (e) { }
+}, 30000);
 
 // ---------------------------------------------------------------- início
 const STATE_TAG = {
